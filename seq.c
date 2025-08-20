@@ -24,6 +24,7 @@ typedef struct {
 
 Args read_args(int, char**);
 Image *read_input(char*);
+void save_image(char*, Image*);
 
 int main(int argc, char *argv[]) {
     Args args = read_args(argc, argv);
@@ -31,14 +32,7 @@ int main(int argc, char *argv[]) {
 
     Image *original = read_input(args.input);
 
-    printf("%d %d\n", original->height, original->width);
-
-    for (int i = 0; i < original->height; i++) {
-        for (int j = 0; j < original->width; j++) {
-            Pixel pix = original->pixels[i][j];
-            printf("%d %d %d\n", pix.r, pix.g, pix.b);
-        }
-    }
+    save_image(args.output, original);
 
     return 0;
 }
@@ -90,7 +84,7 @@ char *next_line(FILE *file) {
     return NULL;
 }
 
-Image *read_input(char* path) {
+Image *read_input(char *path) {
     FILE *file = fopen(path, "r");
     if (!file) {
         perror("Failed to open file");
@@ -176,4 +170,25 @@ Image *read_input(char* path) {
 
     fclose(file);
     return image;
+}
+
+void save_image(char *path, Image *image) {
+    FILE *output = fopen(path, "w");
+    if (!output) {
+        fprintf(stderr, "Failed to write output file\n");
+        exit(1);
+    }
+
+    fprintf(output, "P3\n");
+    fprintf(output, "%d %d\n", image->width, image->height);
+    fprintf(output, "255\n");
+    Pixel *pixel;
+    for (int i = 0; i < image->height; i++) {
+        for (int j = 0; j < image->width; j++) {
+            pixel = &image->pixels[i][j];
+            fprintf(output, "%d %d %d\n", pixel->r, pixel->g, pixel->b);
+        }
+    }
+
+    fclose(output);
 }
