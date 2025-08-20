@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 typedef struct {
     char *input;
@@ -43,6 +44,12 @@ int main(int argc, char *argv[]) {
 }
 
 Args read_args(int argc, char *argv[]) {
+    //Begone warning
+    if (argc < 6) {
+        fprintf(stderr, "Invalid arguments\n");
+        printf("Usage: ./seq input.ppm output.ppm blur_radius[int][>=0] limiar[int][0..255] sharper_factor[float]\n");
+        exit(1);
+    }
     Args args;
     args.input = argv[1];
     args.output = argv[2];
@@ -155,11 +162,14 @@ Image *read_input(char* path) {
         for (int j = 0; j < image->width; j++) {
             line = next_line(file);
             Pixel *pixel = &image->pixels[i][j];
-            if (sscanf(line, "%d %d %d", &pixel->r, &pixel->g, &pixel->b) != 3) {
+            if (sscanf(line, "%d %d %d", &r, &g, &b) != 3) {
                 fprintf(stderr, "Failed to read pixel data\n");
                 fclose(file);
                 exit(1);
             }
+            pixel->r = (int)round((double)r / max_value * 255);
+            pixel->g = (int)round((double)g / max_value * 255);
+            pixel->b = (int)round((double)b / max_value * 255);
             free(line);
         }
     }
