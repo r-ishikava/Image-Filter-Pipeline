@@ -8,7 +8,7 @@ typedef struct {
     char *input;
     char *output;
     int M;
-    int limiar;
+    int threshold;
     double sharpen_factor;
 } Args;
 
@@ -25,14 +25,27 @@ typedef struct {
 Args read_args(int, char**);
 Image *read_input(char*);
 void save_image(char*, Image*);
+Image *create_empty_image(int, int);
+void free_image(Image*);
+Image *convert_to_grayscale(Image*);
+Image *apply_blur(Image*, int);
+Image *apply_sharpen(Image*, Image*, int, double);
 
 int main(int argc, char *argv[]) {
     Args args = read_args(argc, argv);
-    printf("%s %s %d %d %f\n", args.input, args.output, args.M, args.limiar, args.sharpen_factor);
+    printf("%s %s %d %d %f\n", args.input, args.output, args.M, args.threshold, args.sharpen_factor);
 
     Image *original = read_input(args.input);
+    Image *grayscalled = convert_to_grayscale(original);
+    Image *blurred = apply_blur(grayscalled, args.M);
+    Image *sharpened = apply_sharpen(grayscalled, blurred, args.threshold, args.sharpen_factor);
 
-    save_image(args.output, original);
+    save_image(args.output, sharpened);
+
+    free_image(original);
+    free_image(grayscalled);
+    free_image(blurred);
+    free_image(sharpened);
 
     return 0;
 }
@@ -49,19 +62,19 @@ Args read_args(int argc, char *argv[]) {
     args.output = argv[2];
     char *endptr1, *endptr2, *endptr3;
     long M = strtol(argv[3], &endptr1, 10);
-    long limiar = strtol(argv[4], &endptr2, 10);
+    long threshold = strtol(argv[4], &endptr2, 10);
     double sharpen_factor = strtod(argv[5], &endptr3);    
     if (
         (*endptr1 != '\0' || *endptr2 != '\0' || *endptr3 != '\0') || //Check leftovers
         (endptr1 == argv[3] || endptr2 == argv[4] || endptr3 == argv[5]) || //Check nan
-        (M > INT_MAX || M < 0 || limiar > 255 || limiar < 0) //Check int ranges
+        (M > INT_MAX || M < 0 || threshold > 255 || threshold < 0) //Check int ranges
     ) {
         fprintf(stderr, "Invalid arguments\n");
         printf("Usage: ./seq input.ppm output.ppm blur_radius[int][>=0] limiar[int][0..255] sharper_factor[float]\n");
         exit(1);
     }
     args.M = (int)M;
-    args.limiar = (int)limiar;
+    args.threshold = (int)threshold;
     args.sharpen_factor = sharpen_factor;
     return args;
 }
@@ -101,8 +114,6 @@ Image *read_input(char *path) {
     }
     free(line);
 
-    Image *image = malloc(sizeof(Image));
-
     //Read width and height
     line = next_line(file);
     if (!line) {
@@ -111,7 +122,8 @@ Image *read_input(char *path) {
         fclose(file);
         exit(1);
     }
-    if (sscanf(line, "%d %d", &image->width, &image->height) != 2) {
+    int width, height;
+    if (sscanf(line, "%d %d", &width, &height) != 2) {
         fprintf(stderr, "Invalid dimensions\n");
         free(line);
         fclose(file);
@@ -136,19 +148,10 @@ Image *read_input(char *path) {
     }
     free(line);
 
-    image->pixels = malloc(image->height * sizeof(Pixel*));
-    if (!image->pixels) {
-        fprintf(stderr, "Failed to allocate memory for image height\n");
+    Image *image = create_empty_image(width, height);
+    if (!image) {
         fclose(file);
         exit(1);
-    }
-    for (int i = 0; i < image->height; i++) {
-        image->pixels[i] = malloc(image->width * sizeof(Pixel));
-        if (!image->pixels[i]) {
-            fprintf(stderr, "Failed to allocate memory for image width\n");
-            fclose(file);
-            exit(1);
-        }
     }
 
     int r, g, b;
@@ -191,4 +194,108 @@ void save_image(char *path, Image *image) {
     }
 
     fclose(output);
+}
+
+Image *create_empty_image(int width, int height) {
+    Image *image = malloc(sizeof(Image));
+    image->width = width;
+    image->height = height;
+    image->pixels = malloc(height * sizeof(Pixel*));
+    if (!image->pixels) {
+        fprintf(stderr, "Failed to allocate memory for image height component\n");
+        return NULL;
+    }
+    for (int i = 0; i < image->height; i++) {
+        image->pixels[i] = malloc(image->width * sizeof(Pixel));
+        if (!image->pixels[i]) {
+            fprintf(stderr, "Failed to allocate memory for image width component\n");
+            return NULL;
+        }
+    }
+    return image;
+}
+
+void free_image(Image* image) {
+    for (int i = 0; i < image->height; i++) {
+        free(image->pixels[i]);
+    }
+    free(image->pixels);
+    free(image);
+}
+
+Image *convert_to_grayscale(Image *original) {
+    Image *grayscalled = create_empty_image(original->width, original->height);
+    Pixel *original_pixel;
+    Pixel *gray_pixel;
+    int y;
+    for (int i = 0; i < original->height; i++) {
+        for (int j = 0; j < original->width; j++) {
+            original_pixel = &original->pixels[i][j];
+            gray_pixel = &grayscalled->pixels[i][j];
+            y = round(0.299 * original_pixel->r + 0.587 * original_pixel->g + 0.114 * original_pixel->b);
+            gray_pixel->r = gray_pixel->g = gray_pixel->b = y;
+        }
+    }
+    return grayscalled;
+}
+
+Image *apply_blur(Image *original, int M) {
+    Image *blurred = create_empty_image(original->width, original->height);
+    int r_pixel;
+
+    Pixel *original_pixel;
+    int r_sum, g_sum, b_sum;
+    for (int i = 0; i < original->height; i++) {
+        for (int j = 0; j < original->width; j++) {
+            original_pixel = &original->pixels[i][j];
+            r_pixel = (original_pixel->r + original_pixel->g + original_pixel->b) % M + 1;
+            r_sum = g_sum = b_sum = 0;
+            for (int k = i - r_pixel; k < i + r_pixel; k++) {
+                for (int l = j - r_pixel; l < j + r_pixel; l++) {
+                    if (k < 0 || k > original->height - 1 || l < 0 || l > original->width - 1) continue;
+                    r_sum += original->pixels[k][l].r;
+                    g_sum += original->pixels[k][l].g;
+                    b_sum += original->pixels[k][l].b;
+                }
+            }
+            int gravidade = pow((2 * r_pixel + 1), 2);
+            blurred->pixels[i][j].r = r_sum / (gravidade);
+            blurred->pixels[i][j].g = g_sum / (gravidade);
+            blurred->pixels[i][j].b = b_sum / (gravidade);
+        }
+    }
+
+    return blurred;
+}
+
+Image *apply_sharpen(Image *original, Image *blurred, int threshold, double sharpen_factor) {
+    Image *sharpened = create_empty_image(original->width, original->height);
+
+    Pixel *original_pixel;
+    Pixel *sharpened_pixel;
+    Pixel *blurred_pixel;
+    Pixel sharp_pixel;
+    for (int i = 0; i < original->height; i++) {
+        for (int j = 0; j < original->width; j++) {
+            original_pixel = &original->pixels[i][j];
+            blurred_pixel = &blurred->pixels[i][j];
+            sharpened_pixel = &sharpened->pixels[i][j];
+            if (original_pixel->r > threshold) {
+                sharp_pixel.r = original_pixel->r + sharpen_factor * (original_pixel->r - blurred_pixel->r);
+                sharp_pixel.g = original_pixel->g + sharpen_factor * (original_pixel->g - blurred_pixel->g);
+                sharp_pixel.b = original_pixel->b + sharpen_factor * (original_pixel->b - blurred_pixel->b);
+                if (sharp_pixel.r < 0) sharp_pixel.r = 0;
+                if (sharp_pixel.r > 255) sharp_pixel.r = 255;
+                if (sharp_pixel.g < 0) sharp_pixel.g = 0;
+                if (sharp_pixel.g > 255) sharp_pixel.g = 255;
+                if (sharp_pixel.b < 0) sharp_pixel.b = 0;
+                if (sharp_pixel.b > 255) sharp_pixel.b = 255;
+                memcpy(sharpened_pixel, &sharp_pixel, sizeof(Pixel));
+            } else {
+                memcpy(sharpened_pixel, blurred_pixel, sizeof(Pixel));
+            }
+        }
+    }
+    
+    return sharpened;
 }
