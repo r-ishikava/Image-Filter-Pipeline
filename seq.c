@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 
 typedef struct {
     char *input;
@@ -33,14 +34,13 @@ Image *apply_sharpen(Image*, Image*, int, double);
 
 int main(int argc, char *argv[]) {
     Args args = read_args(argc, argv);
-    printf("%s %s %d %d %f\n", args.input, args.output, args.M, args.threshold, args.sharpen_factor);
 
     Image *original = read_input(args.input);
-    Image *grayscalled = convert_to_grayscale(original);
-    Image *blurred = apply_blur(grayscalled, args.M);
-    Image *sharpened = apply_sharpen(grayscalled, blurred, args.threshold, args.sharpen_factor);
+    Image *blurred = apply_blur(original, args.M);
+    Image *sharpened = apply_sharpen(original, blurred, args.threshold, args.sharpen_factor);
+    Image *grayscalled = convert_to_grayscale(sharpened);
 
-    save_image(args.output, sharpened);
+    save_image(args.output, grayscalled);
 
     free_image(original);
     free_image(grayscalled);
@@ -245,27 +245,35 @@ Image *apply_blur(Image *original, int M) {
 
     Pixel *original_pixel;
     int r_sum, g_sum, b_sum;
+    int pixels_used;
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             original_pixel = &original->pixels[i][j];
             r_pixel = (original_pixel->r + original_pixel->g + original_pixel->b) % M + 1;
             r_sum = g_sum = b_sum = 0;
-            for (int k = i - r_pixel; k < i + r_pixel; k++) {
-                for (int l = j - r_pixel; l < j + r_pixel; l++) {
+            pixels_used = 0;
+            for (int k = i - r_pixel; k <= i + r_pixel; k++) {
+                for (int l = j - r_pixel; l <= j + r_pixel; l++) {
                     if (k < 0 || k > original->height - 1 || l < 0 || l > original->width - 1) continue;
                     r_sum += original->pixels[k][l].r;
                     g_sum += original->pixels[k][l].g;
                     b_sum += original->pixels[k][l].b;
+                    pixels_used++;
                 }
             }
-            int gravidade = pow((2 * r_pixel + 1), 2);
-            blurred->pixels[i][j].r = r_sum / (gravidade);
-            blurred->pixels[i][j].g = g_sum / (gravidade);
-            blurred->pixels[i][j].b = b_sum / (gravidade);
+            blurred->pixels[i][j].r = r_sum / (pixels_used);
+            blurred->pixels[i][j].g = g_sum / (pixels_used);
+            blurred->pixels[i][j].b = b_sum / (pixels_used);
         }
     }
 
     return blurred;
+}
+
+int clamp(int value, int min, int max) {
+    if (value > max) return max;
+    else if (value < min) return min;
+    else return value;
 }
 
 Image *apply_sharpen(Image *original, Image *blurred, int threshold, double sharpen_factor) {
@@ -274,25 +282,17 @@ Image *apply_sharpen(Image *original, Image *blurred, int threshold, double shar
     Pixel *original_pixel;
     Pixel *sharpened_pixel;
     Pixel *blurred_pixel;
-    Pixel sharp_pixel;
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             original_pixel = &original->pixels[i][j];
             blurred_pixel = &blurred->pixels[i][j];
             sharpened_pixel = &sharpened->pixels[i][j];
             if (original_pixel->r > threshold) {
-                sharp_pixel.r = original_pixel->r + sharpen_factor * (original_pixel->r - blurred_pixel->r);
-                sharp_pixel.g = original_pixel->g + sharpen_factor * (original_pixel->g - blurred_pixel->g);
-                sharp_pixel.b = original_pixel->b + sharpen_factor * (original_pixel->b - blurred_pixel->b);
-                if (sharp_pixel.r < 0) sharp_pixel.r = 0;
-                if (sharp_pixel.r > 255) sharp_pixel.r = 255;
-                if (sharp_pixel.g < 0) sharp_pixel.g = 0;
-                if (sharp_pixel.g > 255) sharp_pixel.g = 255;
-                if (sharp_pixel.b < 0) sharp_pixel.b = 0;
-                if (sharp_pixel.b > 255) sharp_pixel.b = 255;
-                memcpy(sharpened_pixel, &sharp_pixel, sizeof(Pixel));
+                sharpened_pixel->r = clamp(original_pixel->r + sharpen_factor * (original_pixel->r - blurred_pixel->r), 0, 255);
+                sharpened_pixel->g = clamp(original_pixel->g + sharpen_factor * (original_pixel->g - blurred_pixel->g), 0, 255);
+                sharpened_pixel->b = clamp(original_pixel->b + sharpen_factor * (original_pixel->b - blurred_pixel->b), 0, 255);
             } else {
-                memcpy(sharpened_pixel, blurred_pixel, sizeof(Pixel));
+                *sharpened_pixel = *blurred_pixel;
             }
         }
     }
