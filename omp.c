@@ -253,8 +253,8 @@ Image *apply_blur(Image *original, int M, int threads) {
             int r_pixel = (original_pixel->r + original_pixel->g + original_pixel->b) % M + 1;
             int r_sum = 0, g_sum = 0, b_sum = 0;
             int pixels_used = 0;
-            for (int k = i - r_pixel; k < i + r_pixel; k++) {
-                for (int l = j - r_pixel; l < j + r_pixel; l++) {
+            for (int k = i - r_pixel; k <= i + r_pixel; k++) {
+                for (int l = j - r_pixel; l <= j + r_pixel; l++) {
                     if (k < 0 || k > original->height - 1 || l < 0 || l > original->width - 1) continue;
                     r_sum += original->pixels[k][l].r;
                     g_sum += original->pixels[k][l].g;
@@ -287,14 +287,9 @@ Image *apply_sharpen(Image *original, Image *blurred, int threshold, double shar
             Pixel *blurred_pixel = &blurred->pixels[i][j];
             Pixel *sharpened_pixel = &sharpened->pixels[i][j];
             if (original_pixel->r > threshold) {
-                Pixel sharp_pixel;
-                sharp_pixel.r = original_pixel->r + sharpen_factor * (original_pixel->r - blurred_pixel->r);
-                sharp_pixel.g = original_pixel->g + sharpen_factor * (original_pixel->g - blurred_pixel->g);
-                sharp_pixel.b = original_pixel->b + sharpen_factor * (original_pixel->b - blurred_pixel->b);
-                sharp_pixel.r = clamp(sharp_pixel.r, 0, 255);
-                sharp_pixel.g = clamp(sharp_pixel.g, 0, 255);
-                sharp_pixel.b = clamp(sharp_pixel.b, 0, 255);
-                *sharpened_pixel = sharp_pixel;
+                sharpened_pixel->r = clamp(original_pixel->r + sharpen_factor * (original_pixel->r - blurred_pixel->r), 0, 255);
+                sharpened_pixel->g = clamp(original_pixel->g + sharpen_factor * (original_pixel->g - blurred_pixel->g), 0, 255);
+                sharpened_pixel->b = clamp(original_pixel->b + sharpen_factor * (original_pixel->b - blurred_pixel->b), 0, 255);
             } else {
                 *sharpened_pixel = *blurred_pixel;
             }
