@@ -53,7 +53,7 @@ int main(int argc, char *argv[]) {
 }
 
 Args read_args(int argc, char *argv[]) {
-    //Begone warning
+    //Receive an additional argument for the number of threads created
     if (argc < 7) {
         fprintf(stderr, "Invalid arguments\n");
         printf("Usage: ./seq input.ppm output.ppm blur_radius[int][>=0] limiar[int][0..255] sharper_factor[float] threads[int]\n");
@@ -229,7 +229,8 @@ void free_image(Image* image) {
 
 Image *convert_to_grayscale(Image *original, int threads) {
     Image *grayscalled = create_empty_image(original->width, original->height);
-#pragma omp parallel for num_threads(threads)
+    //Parallelize both loops
+#pragma omp parallel for num_threads(threads) collapse(2)
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             Pixel *original_pixel;
@@ -246,7 +247,8 @@ Image *convert_to_grayscale(Image *original, int threads) {
 Image *apply_blur(Image *original, int M, int threads) {
     Image *blurred = create_empty_image(original->width, original->height);
 
-#pragma omp parallel for num_threads(threads)
+    //Distribute iterations dynamically to balance uneven workload
+#pragma omp parallel for num_threads(threads) collapse(2) schedule(dynamic)
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             Pixel *original_pixel = &original->pixels[i][j];
@@ -280,7 +282,7 @@ int clamp(int value, int min, int max) {
 Image *apply_sharpen(Image *original, Image *blurred, int threshold, double sharpen_factor, int threads) {
     Image *sharpened = create_empty_image(original->width, original->height);
 
-#pragma omp parallel for num_threads(threads)
+#pragma omp parallel for num_threads(threads) collapse(2)
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             Pixel *original_pixel = &original->pixels[i][j];

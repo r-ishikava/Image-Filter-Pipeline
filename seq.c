@@ -35,6 +35,10 @@ Image *apply_sharpen(Image*, Image*, int, double);
 int main(int argc, char *argv[]) {
     Args args = read_args(argc, argv);
 
+    //Read original image from a file
+    //Apply a blur to the original image
+    //Use the original and blurred image to apply a selective sharpening
+    //Convert the sharpened image to grayscale
     Image *original = read_input(args.input);
     Image *blurred = apply_blur(original, args.M);
     Image *sharpened = apply_sharpen(original, blurred, args.threshold, args.sharpen_factor);
@@ -79,6 +83,8 @@ Args read_args(int argc, char *argv[]) {
     return args;
 }
 
+//Read the next meaningful line from a P3 ppm file
+//It skips empty lines and comments
 char *next_line(FILE *file) {
     char *line = NULL;
     size_t len = 0;
@@ -148,12 +154,14 @@ Image *read_input(char *path) {
     }
     free(line);
 
+    //Create image struct skeleton, blank image
     Image *image = create_empty_image(width, height);
     if (!image) {
         fclose(file);
         exit(1);
     }
 
+    //Read the pixels
     int r, g, b;
     for (int i = 0; i < image->height; i++) {
         for (int j = 0; j < image->width; j++) {
@@ -164,6 +172,7 @@ Image *read_input(char *path) {
                 fclose(file);
                 exit(1);
             }
+            //Normalize the pixel values to a 0-255 scale
             pixel->r = (int)round((double)r / max_value * 255);
             pixel->g = (int)round((double)g / max_value * 255);
             pixel->b = (int)round((double)b / max_value * 255);
@@ -226,14 +235,12 @@ void free_image(Image* image) {
 Image *convert_to_grayscale(Image *original) {
     Image *grayscalled = create_empty_image(original->width, original->height);
     Pixel *original_pixel;
-    Pixel *gray_pixel;
     int y;
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             original_pixel = &original->pixels[i][j];
-            gray_pixel = &grayscalled->pixels[i][j];
             y = round(0.299 * original_pixel->r + 0.587 * original_pixel->g + 0.114 * original_pixel->b);
-            gray_pixel->r = gray_pixel->g = gray_pixel->b = y;
+            grayscalled->pixels[i][j].r = grayscalled->pixels[i][j].g = grayscalled->pixels[i][j].b = y;
         }
     }
     return grayscalled;
@@ -241,23 +248,27 @@ Image *convert_to_grayscale(Image *original) {
 
 Image *apply_blur(Image *original, int M) {
     Image *blurred = create_empty_image(original->width, original->height);
-    int r_pixel;
 
+    int r_pixel;
     Pixel *original_pixel;
     int r_sum, g_sum, b_sum;
     int pixels_used;
     for (int i = 0; i < original->height; i++) {
         for (int j = 0; j < original->width; j++) {
             original_pixel = &original->pixels[i][j];
+            //Calculate variable blur radius based on the pixel values
             r_pixel = (original_pixel->r + original_pixel->g + original_pixel->b) % M + 1;
             r_sum = g_sum = b_sum = 0;
             pixels_used = 0;
+            //Iterate around the pixel in a square of side (2 * r_pixel + 1)
             for (int k = i - r_pixel; k <= i + r_pixel; k++) {
                 for (int l = j - r_pixel; l <= j + r_pixel; l++) {
+                    //Ignore pixels outside the image range
                     if (k < 0 || k > original->height - 1 || l < 0 || l > original->width - 1) continue;
                     r_sum += original->pixels[k][l].r;
                     g_sum += original->pixels[k][l].g;
                     b_sum += original->pixels[k][l].b;
+                    //Increment pixel count if the pixel is inside the valid range
                     pixels_used++;
                 }
             }
@@ -270,6 +281,7 @@ Image *apply_blur(Image *original, int M) {
     return blurred;
 }
 
+//Ensure a color stays within the 0-255 range
 int clamp(int value, int min, int max) {
     if (value > max) return max;
     else if (value < min) return min;
@@ -287,11 +299,11 @@ Image *apply_sharpen(Image *original, Image *blurred, int threshold, double shar
             original_pixel = &original->pixels[i][j];
             blurred_pixel = &blurred->pixels[i][j];
             sharpened_pixel = &sharpened->pixels[i][j];
-            if (original_pixel->r > threshold) {
+            if (original_pixel->r > threshold) { //Apply sharpening to pixels with a red channel over a threshold
                 sharpened_pixel->r = clamp(original_pixel->r + sharpen_factor * (original_pixel->r - blurred_pixel->r), 0, 255);
                 sharpened_pixel->g = clamp(original_pixel->g + sharpen_factor * (original_pixel->g - blurred_pixel->g), 0, 255);
                 sharpened_pixel->b = clamp(original_pixel->b + sharpen_factor * (original_pixel->b - blurred_pixel->b), 0, 255);
-            } else {
+            } else { //Use the pixel from the blurred image otherwise
                 *sharpened_pixel = *blurred_pixel;
             }
         }

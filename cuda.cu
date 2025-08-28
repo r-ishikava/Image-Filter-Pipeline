@@ -52,7 +52,6 @@ int main(int argc, char *argv[]) {
 }
 
 Args read_args(int argc, char *argv[]) {
-    //Begone warning
     if (argc < 6) {
         fprintf(stderr, "Invalid arguments\n");
         printf("Usage: ./seq input.ppm output.ppm blur_radius[int][>=0] limiar[int][0..255] sharper_factor[float]\n");
@@ -197,6 +196,7 @@ Image *create_empty_image(int width, int height) {
     Image *image = (Image*)malloc(sizeof(Image));
     image->width = width;
     image->height = height;
+    //Allocate pixels contiguously for easier memory management
     image->pixels = (Pixel*)malloc(height * width * sizeof(Pixel));
     if (!image->pixels) {
         fprintf(stderr, "Failed to allocate memory for image height component\n");
@@ -210,21 +210,26 @@ void free_image(Image* image) {
     free(image);
 }
 
+//Move image to device considering pitch
 void copy_image_to_device(Image* image, size_t pitch, Pixel* data) {
     size_t host_pitch = image->width * sizeof(Pixel);
     cudaMemcpy2D(data, pitch, image->pixels, host_pitch, host_pitch, image->height, cudaMemcpyHostToDevice);
 }
 
+//Move image back to host considering pitch
 void copy_image_to_host(Image* image, size_t pitch, Pixel* data) {
     size_t host_pitch = image->width * sizeof(Pixel);
     cudaMemcpy2D(image->pixels, host_pitch, data, pitch, host_pitch, image->height, cudaMemcpyDeviceToHost);
 }
 
 __global__ void grayscale_kernel(Pixel *original, Pixel *modified, size_t pitch, int width, int height) {
+    //Calculate the global 2D coordinates
     long long idx = blockIdx.x * blockDim.x + threadIdx.x;
     long long idy = blockIdx.y * blockDim.y + threadIdx.y;
 
+    //Ensure the thread is withing the image dimensions
     if (idx < width && idy < height) {
+        //Calculate the address of the desired row
         Pixel *original_row = (Pixel*)((char*)original + idy * pitch);
         Pixel *modified_row = (Pixel*)((char*)modified + idy * pitch);
 
@@ -246,6 +251,8 @@ Image *convert_to_grayscale(Image *original) {
     Image *grayscalled = create_empty_image(original->width, original->height);
 
     dim3 threads_per_block(32, 32);
+    //Calculate the grid dimensions
+    //Use additional blocks for full image coverage
     dim3 block_count(
         (original->width + threads_per_block.x - 1) / threads_per_block.x,
         (original->height + threads_per_block.y - 1) / threads_per_block.y
@@ -254,6 +261,7 @@ Image *convert_to_grayscale(Image *original) {
     size_t width_bytes = original->width * sizeof(Pixel);
     size_t pitch;
 
+    //Pointers to the image data on the GPU
     Pixel *d_original, *d_modified;
     cudaMallocPitch(&d_original, &pitch, width_bytes, original->height);
     cudaMallocPitch(&d_modified, &pitch, width_bytes, original->height);
@@ -286,13 +294,18 @@ __global__ void blur_kernel(Pixel *original, Pixel *modified, size_t pitch, int 
 
         for (int k = idx - r_pixel; k <= idx + r_pixel; k++) {
             for (int l = idy - r_pixel; l <= idy + r_pixel; l++) {
+                //Check if the neighbor pixel (k, l) is within the image
+                //The multiplier will be 1 if inside, 0 otherwise
                 int multiplier = (k >= 0 && k < width && l >= 0 && l < height);
+                //Clamp k and l to avoid illegal memory accesses
                 int clamp_l = max(0, min(l, height - 1));
                 int clamp_k = max(0, min(k, width - 1));
                 Pixel *neighbor = (Pixel*)((char*)original + clamp_l * pitch);
+                //Sum pixels values, sums 0 if multiplier is 0
                 r_sum += multiplier * neighbor[clamp_k].r;
                 g_sum += multiplier * neighbor[clamp_k].g;
                 b_sum += multiplier * neighbor[clamp_k].b;
+                //Increased number of pixels used if a valid pixel was used
                 pixels_used += multiplier;
             }
         }
@@ -344,12 +357,15 @@ __global__ void sharpen_kernel(Pixel *original, Pixel *modified, Pixel *blurred,
         Pixel original_pixel = original_row[idx];
         Pixel blurred_pixel = blurred_row[idx];
         
+        //True if the original pixel red channel has a value greater than the threshold
         threshold_flag = (original_pixel.r > threshold);
         
+        //Calculate (original + factor * (original - blurred)) per channel and clamp to 0..255
         modified_row[idx].r = max(min((int)(original_pixel.r + sharpen_factor * (original_pixel.r - blurred_pixel.r)), 255), 0);
         modified_row[idx].g = max(min((int)(original_pixel.g + sharpen_factor * (original_pixel.g - blurred_pixel.g)), 255), 0);
         modified_row[idx].b = max(min((int)(original_pixel.b + sharpen_factor * (original_pixel.b - blurred_pixel.b)), 255), 0);
 
+        //Assign the previous calculated modified_row if threshold_flag is true; otherwise use the blurred pixel values
         modified_row[idx].r = threshold_flag * modified_row[idx].r + !threshold_flag * blurred_pixel.r;
         modified_row[idx].g = threshold_flag * modified_row[idx].g + !threshold_flag * blurred_pixel.g;
         modified_row[idx].b = threshold_flag * modified_row[idx].b + !threshold_flag * blurred_pixel.b;

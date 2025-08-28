@@ -25,6 +25,7 @@ typedef struct {
     Pixel **pixels;
 } Image;
 
+//Define structs to hold the arguments for the functions dispatched to separate threads
 typedef struct {
     Image* original;
     Image* modified;
@@ -73,6 +74,7 @@ int main(int argc, char *argv[]) {
 }
 
 Args read_args(int argc, char *argv[]) {
+    //Receive an additional argument for the number of threads created
     if (argc < 7) {
         fprintf(stderr, "Invalid arguments\n");
         printf("Usage: ./seq input.ppm output.ppm blur_radius[int][>=0] limiar[int][0..255] sharper_factor[float] workers[int]\n");
@@ -272,11 +274,13 @@ Image *convert_to_grayscale(Image *original, int threads) {
     pthread_t *workers = malloc(threads * sizeof(pthread_t));
     GrayTask *tasks = malloc(threads * sizeof(GrayTask));
     int rows_per_worker = original->height / threads;
+    //Divide the image rows among threads
     for (int i = 0; i < threads; i++) {
         tasks[i].original = original;
         tasks[i].modified = grayscalled;
         tasks[i].start = i * rows_per_worker;
         tasks[i].end = tasks[i].start + rows_per_worker;
+        //Assign remaining rows to the last thread
         if (i == threads - 1) {
             tasks[i].end = original->height;
         }
@@ -330,12 +334,14 @@ Image *apply_blur(Image *original, int M, int threads) {
     pthread_t *workers = malloc(threads * sizeof(pthread_t));
     BlurTask *tasks = malloc(threads * sizeof(BlurTask));
     int rows_per_worker = original->height / threads;
+    //Divide the image rows among threads
     for (int i = 0; i < threads; i++) {
         tasks[i].original = original;
         tasks[i].modified = blurred;
         tasks[i].M = M;
         tasks[i].start = i * rows_per_worker;
         tasks[i].end = tasks[i].start + rows_per_worker;
+        //Assign remaining rows to the last thread
         if (i == threads - 1) {
             tasks[i].end = original->height;
         }
@@ -391,6 +397,7 @@ Image *apply_sharpen(Image *original, Image *blurred, int threshold, double shar
     pthread_t *workers = malloc(threads * sizeof(pthread_t));
     SharpenTask *tasks = malloc(threads * sizeof(SharpenTask));
     int rows_per_worker = original->height / threads;
+    //Divide the image rows among threads
     for (int i = 0; i < threads; i++) {
         tasks[i].original = original;
         tasks[i].modified = sharpened;
@@ -399,6 +406,7 @@ Image *apply_sharpen(Image *original, Image *blurred, int threshold, double shar
         tasks[i].end = tasks[i].start + rows_per_worker;
         tasks[i].threshold = threshold;
         tasks[i].sharpen_factor = sharpen_factor;
+        //Assign remaining rows to the last thread
         if (i == threads - 1) {
             tasks[i].end = original->height;
         }
