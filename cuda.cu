@@ -1,3 +1,4 @@
+#include <ctime>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -5,6 +6,9 @@
 #include <math.h>
 #include <time.h>
 #include <cuda.h>
+
+#define DIMX 32
+#define DIMY 32
 
 typedef struct {
     char *input;
@@ -37,9 +41,16 @@ int main(int argc, char *argv[]) {
     Args args = read_args(argc, argv);
 
     Image *original = read_input(args.input);
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     Image *blurred = apply_blur(original, args.M);
     Image *sharpened = apply_sharpen(original, blurred, args.threshold, args.sharpen_factor);
     Image *grayscalled = convert_to_grayscale(sharpened);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    double elapsed = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
+
+    printf("%f\n", elapsed);
 
     save_image(args.output, grayscalled);
 
@@ -250,7 +261,7 @@ __global__ void grayscale_kernel(Pixel *original, Pixel *modified, size_t pitch,
 Image *convert_to_grayscale(Image *original) {
     Image *grayscalled = create_empty_image(original->width, original->height);
 
-    dim3 threads_per_block(32, 32);
+    dim3 threads_per_block(DIMX, DIMY);
     //Calculate the grid dimensions
     //Use additional blocks for full image coverage
     dim3 block_count(
@@ -319,7 +330,7 @@ __global__ void blur_kernel(Pixel *original, Pixel *modified, size_t pitch, int 
 Image *apply_blur(Image *original, int M) {
     Image *blurred = create_empty_image(original->width, original->height);
 
-    dim3 threads_per_block(32, 32);
+    dim3 threads_per_block(DIMX, DIMY);
     dim3 block_count(
         (original->width + threads_per_block.x - 1) / threads_per_block.x,
         (original->height + threads_per_block.y - 1) / threads_per_block.y
@@ -375,7 +386,7 @@ __global__ void sharpen_kernel(Pixel *original, Pixel *modified, Pixel *blurred,
 Image *apply_sharpen(Image *original, Image *blurred, int threshold, double sharpen_factor) {
     Image *sharpened = create_empty_image(original->width, original->height);
 
-    dim3 threads_per_block(32, 32);
+    dim3 threads_per_block(DIMX, DIMY);
     dim3 block_count(
         (original->width + threads_per_block.x - 1) / threads_per_block.x,
         (original->height + threads_per_block.y - 1) / threads_per_block.y

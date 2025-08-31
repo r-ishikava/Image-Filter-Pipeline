@@ -30,7 +30,7 @@ int main(int argc, char *argv[]) {
     double mse;
     compare_images(img1, img2, &pixel_count, &mse);
 
-    printf("The images differ in %ld pixels with a MSE of %f\n", pixel_count, mse);
+    printf("The images differ in %ld pixels with a MSE of %f\n", pixel_count, mse / (double)(img1->width * img1->height));
 
     return 0;
 }

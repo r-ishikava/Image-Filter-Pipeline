@@ -40,9 +40,16 @@ int main(int argc, char *argv[]) {
     //Use the original and blurred image to apply a selective sharpening
     //Convert the sharpened image to grayscale
     Image *original = read_input(args.input);
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     Image *blurred = apply_blur(original, args.M);
     Image *sharpened = apply_sharpen(original, blurred, args.threshold, args.sharpen_factor);
     Image *grayscalled = convert_to_grayscale(sharpened);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    double elapsed = (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
+
+    printf("%f\n", elapsed);
 
     save_image(args.output, grayscalled);
 
